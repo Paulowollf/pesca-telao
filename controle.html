@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#032c3d">
+<title>Controle · Pesca de precisão</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Saira:ital,wght@1,800&family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--deep:#032c3d;--foam:#f4fbfd;--buoy:#ff4b1f;--gold:#ffcf33}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--deep);color:var(--foam);font:17px/1.45 Nunito,system-ui,sans-serif;overscroll-behavior:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+[hidden]{display:none!important}
+main{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:calc(env(safe-area-inset-top) + 20px) 22px calc(env(safe-area-inset-bottom) + 20px);text-align:center}
+.logo{width:min(62vw,280px);height:auto}
+h1,h2,.big{font-family:Saira,sans-serif;font-style:italic;font-weight:800;line-height:1.05;margin:0}
+h1{font-size:30px}h2{font-size:26px}
+p{margin:0;max-width:24em}
+.muted{opacity:.78;font-size:15px}
+input{font:inherit;font-size:20px;width:min(100%,320px);padding:14px 16px;border-radius:14px;border:2px solid rgba(244,251,253,.35);background:rgba(244,251,253,.08);color:var(--foam);text-align:center}
+input:focus{outline:none;border-color:var(--foam)}
+button,.btn{font:italic 800 22px Saira,sans-serif;border:0;border-radius:16px;background:var(--buoy);color:#fff;padding:16px 28px;min-height:56px;width:min(100%,320px);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button.ghost,.btn.ghost{background:transparent;border:2px solid rgba(244,251,253,.45);color:var(--foam)}
+button:focus-visible,.btn:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.pos{font:italic 800 84px/1 Saira,sans-serif;color:var(--gold)}
+/* tela de jogo */
+#play{justify-content:space-between}
+.top{display:flex;justify-content:space-between;align-items:center;width:100%;gap:12px}
+.chip{background:rgba(244,251,253,.12);border-radius:12px;padding:8px 14px;font-weight:800}
+.chip b{font-family:Saira,sans-serif;font-style:italic;font-size:22px}
+#tip{min-height:3em;display:flex;align-items:center;justify-content:center;font-weight:700}
+#castBtn{width:min(78vw,300px);height:min(78vw,300px);border-radius:50%;font-size:30px;line-height:1.05;flex-direction:column;box-shadow:0 0 0 10px rgba(255,75,31,.25),0 18px 40px rgba(0,0,0,.4);touch-action:none;transition:transform .12s}
+#castBtn small{font:800 15px Nunito,sans-serif;opacity:.9}
+#castBtn.hold{transform:scale(.93);background:#e23b12;box-shadow:0 0 0 18px rgba(255,207,51,.35),0 10px 26px rgba(0,0,0,.4)}
+#castBtn:disabled{background:#3a5866;box-shadow:none}
+#pad{width:100%;height:120px;border-radius:16px;border:2px dashed rgba(244,251,253,.35);display:grid;place-items:center;touch-action:none;font-weight:700;opacity:.85}
+#res{font-weight:800}
+#res b{display:block;font:italic 800 28px Saira,sans-serif}
+.ticket{background:var(--foam);color:var(--deep);border-radius:18px;padding:18px 20px;width:min(100%,340px)}
+.ticket .off{font:italic 800 40px/1 Saira,sans-serif;color:var(--buoy)}
+.code{font:italic 800 34px Saira,sans-serif;letter-spacing:.06em;border:2px dashed rgba(3,44,61,.35);border-radius:12px;padding:6px 10px;margin:10px 0}
+.ticket .btn{width:100%;margin-top:8px}
+.ticket .btn.ghost{color:var(--deep);border-color:rgba(3,44,61,.35)}
+.score{font:italic 800 70px/1 Saira,sans-serif}
+.err{color:var(--gold);font-weight:800}
+</style>
+</head>
+<body>
+
+<main id="sJoin">
+  <img class="logo" src="logo.png" alt="Paraqueda Pesca" width="900" height="271">
+  <h1>Pesca de precisão</h1>
+  <p>Seu celular vai virar a vara de pesca. Digite seu nome para aparecer no telão.</p>
+  <input id="name" maxlength="14" autocomplete="given-name" placeholder="Seu nome" aria-label="Seu nome">
+  <button id="join" type="button">Entrar na fila</button>
+  <p class="muted" id="conn">Conectando ao telão…</p>
+</main>
+
+<main id="sWait" hidden>
+  <img class="logo" src="logo.png" alt="Paraqueda Pesca" width="900" height="271">
+  <p>Sua posição na fila</p>
+  <div class="pos" id="pos">1</div>
+  <p class="muted">Fique de olho no telão. Quando chegar a sua vez, este celular vibra.</p>
+</main>
+
+<main id="sReady" hidden>
+  <h1>Sua vez!</h1>
+  <p>Fique de frente para o telão e aponte a ponta de cima do celular para ele, como se fosse um controle remoto.</p>
+  <button id="start" type="button">Começar</button>
+  <p class="muted">A mira começa no meio da tela. Mexa o celular devagar para mirar.</p>
+</main>
+
+<main id="sPlay" hidden>
+  <div class="top">
+    <div class="chip">Arremesso <b id="cCast">1/5</b></div>
+    <button id="center" class="ghost" type="button" style="width:auto;min-height:44px;padding:8px 16px;font-size:17px">Centralizar</button>
+    <div class="chip">Pontos <b id="cScore">0</b></div>
+  </div>
+  <div id="tip">Aponte para o alvo, segure o botão e solte quando a força estiver na faixa amarela do telão.</div>
+  <div id="res" hidden></div>
+  <button id="castBtn" type="button">Segure<small>e solte para arremessar</small></button>
+  <div id="pad" hidden>Arraste o dedo aqui para mirar</div>
+</main>
+
+<main id="sEnd" hidden>
+  <h2 id="eTitle">Fim de jogo</h2>
+  <div class="score" id="eScore">0</div>
+  <p id="eRank" class="muted"></p>
+  <div class="ticket" id="eWin" hidden>
+    <div class="off" id="eOff">50% OFF</div>
+    <p id="eTxt"></p>
+    <div class="code" id="eCode">PESCA50</div>
+    <button id="copy" class="btn" type="button">Copiar cupom</button>
+    <a id="eUse" class="btn ghost" href="#" target="_blank" rel="noopener">Usar na loja online</a>
+  </div>
+  <p id="eMiss" class="muted" hidden>Acerte o alvo para ganhar o cupom de desconto. Tente de novo!</p>
+  <button id="again" type="button">Jogar de novo</button>
+</main>
+
+<main id="sErr" hidden>
+  <img class="logo" src="logo.png" alt="Paraqueda Pesca" width="900" height="271">
+  <h2>Sem conexão com o telão</h2>
+  <p id="errTxt">Confira se está conectado à internet ou ao Wi-Fi da loja e escaneie o QR code de novo.</p>
+  <button id="retry" type="button">Tentar de novo</button>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id),D=Math.PI/180;
+const sala=(new URLSearchParams(location.search).get('sala')||'').toLowerCase();
+const screens=['sJoin','sWait','sReady','sPlay','sEnd','sErr'];
+const show=s=>screens.forEach(x=>$(x).hidden=x!==s);
+const buzz=p=>{try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}};
+try{$('name').value=localStorage.getItem('pesca-nome')||''}catch(e){}
+
+// ---------- conexão ----------
+let peer=null,conn=null,joined=false,tries=0;
+function send(m){if(conn&&conn.open){try{conn.send(m)}catch(e){}}}
+function connect(){
+  if(!/^[a-z0-9]{4,16}$/.test(sala)){show('sErr');$('errTxt').textContent='Este link está incompleto. Escaneie o QR code do telão de novo.';return}
+  if(!window.Peer){show('sErr');return}
+  $('conn').textContent='Conectando ao telão…';
+  if(!peer||peer.destroyed){peer=new Peer({debug:0});peer.on('error',e=>{if(e.type==='peer-unavailable'){fail('O telão não está aberto agora. Peça para alguém da loja iniciar o jogo no telão.')}else if(!conn||!conn.open)fail()});peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}})}
+  const go=()=>{conn=peer.connect('pqpesca-'+sala,{reliable:true});
+    conn.on('open',()=>{tries=0;$('conn').textContent='Conectado ao telão';if(joined)send({t:'hello',name:myName()})});
+    conn.on('data',onMsg);
+    conn.on('close',()=>{if(tries++<3)setTimeout(connect,1500);else fail()})};
+  peer.open?go():peer.once('open',go)}
+function fail(txt){if(txt)$('errTxt').textContent=txt;show('sErr')}
+$('retry').addEventListener('click',()=>{tries=0;show(joined?'sWait':'sJoin');connect()});
+const myName=()=>($('name').value.trim()||'Jogador').slice(0,14);
+
+// ---------- sensores ----------
+let vec=null,gyro=false,padYaw=0,padPitch=0,lastSend=0;
+function onOri(e){if(e.alpha==null&&e.beta==null)return;gyro=true;const a=(e.alpha||0)*D,b=(e.beta||0)*D;vec=[-Math.cos(b)*Math.sin(a),Math.cos(a)*Math.cos(b),Math.sin(b)]}
+async function askMotion(){try{if(window.DeviceOrientationEvent&&typeof DeviceOrientationEvent.requestPermission==='function'){await DeviceOrientationEvent.requestPermission()}}catch(e){}
+  addEventListener('deviceorientation',onOri)}
+function padVec(){const y=padYaw*D,p=padPitch*D;return[-Math.sin(y)*Math.cos(p),Math.cos(y)*Math.cos(p),Math.sin(p)]}
+function loop(t){if(t-lastSend>33){lastSend=t;const v=gyro?vec:padVec();if(v)send({t:'o',v:v.map(x=>Math.round(x*1e4)/1e4)})}requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+// arrastar para mirar (quando o celular não tem giroscópio)
+let drag=null;
+$('pad').addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY];$('pad').setPointerCapture(e.pointerId)});
+$('pad').addEventListener('pointermove',e=>{if(!drag)return;padYaw-=(e.clientX-drag[0])*.12;padPitch=Math.max(-30,Math.min(30,padPitch-(e.clientY-drag[1])*.08));drag=[e.clientX,e.clientY]});
+['pointerup','pointercancel'].forEach(n=>$('pad').addEventListener(n,()=>drag=null));
+
+// tela sempre acesa durante o jogo
+let lock=null;async function keepAwake(){try{if('wakeLock' in navigator&&!lock){lock=await navigator.wakeLock.request('screen');lock.addEventListener('release',()=>lock=null)}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&joined)keepAwake()});
+
+// ---------- botões ----------
+$('join').addEventListener('click',async()=>{try{localStorage.setItem('pesca-nome',$('name').value.trim())}catch(e){}
+  await askMotion();keepAwake();joined=true;show('sWait');$('pos').textContent='…';if(conn&&conn.open)send({t:'hello',name:myName()});else connect()});
+$('start').addEventListener('click',()=>{padYaw=0;padPitch=0;send({t:'start'});buzz(30)});
+$('center').addEventListener('click',()=>{padYaw=0;padPitch=0;send({t:'center'});buzz(20)});
+const cb=$('castBtn');let holding=false;
+cb.addEventListener('pointerdown',e=>{if(cb.disabled)return;e.preventDefault();holding=true;cb.classList.add('hold');send({t:'arm'});buzz(15)});
+const rel=()=>{if(!holding)return;holding=false;cb.classList.remove('hold');send({t:'cast'});buzz([10,40,25])};
+['pointerup','pointercancel','pointerleave'].forEach(n=>cb.addEventListener(n,rel));
+cb.addEventListener('contextmenu',e=>e.preventDefault());
+$('again').addEventListener('click',()=>{send({t:'again',name:myName()});show('sWait');$('pos').textContent='…'});
+$('copy').addEventListener('click',async()=>{const c=$('eCode').textContent;try{await navigator.clipboard.writeText(c);$('copy').textContent='Copiado!'}catch(e){const r=document.createRange();r.selectNodeContents($('eCode'));const s=getSelection();s.removeAllRanges();s.addRange(r);$('copy').textContent='Selecionado: copie'}});
+
+// ---------- mensagens do telão ----------
+function onMsg(m){if(!m||typeof m!=='object')return;
+  if(m.t==='wait'){show('sWait');$('pos').textContent=m.pos}
+  else if(m.t==='ready'){show('sReady');buzz([80,60,80])}
+  else if(m.t==='play'){show('sPlay');$('pad').hidden=gyro;$('cCast').textContent=m.cast+'/'+m.max;cb.disabled=false;$('res').hidden=true;$('tip').hidden=false;keepAwake()}
+  else if(m.t==='result'){cb.disabled=true;$('cScore').textContent=m.score;$('tip').hidden=true;const r=$('res');r.replaceChildren();const b=document.createElement('b');b.textContent=m.title;r.append(b,document.createTextNode(m.sub));r.hidden=false;buzz(m.hit?[60,40,60,40,120]:120)}
+  else if(m.t==='end'){show('sEnd');$('eScore').textContent=m.score+' pts';$('eTitle').textContent=m.won?'Pegou o prêmio!':(m.score>0?'Boa pescaria!':'Não foi dessa vez');
+    $('eRank').textContent=m.pos?m.pos+'º lugar no ranking de hoje':'';
+    $('eWin').hidden=!m.won;$('eMiss').hidden=!!m.won;
+    if(m.won){$('eOff').textContent=m.desconto+' OFF';$('eTxt').textContent='em '+String(m.nome).toLowerCase()+' na loja online';$('eCode').textContent=m.cupom;$('eUse').href=m.link;$('copy').textContent='Copiar cupom';buzz([100,50,100,50,200])}}
+  else if(m.t==='idle'){if(!$('sEnd').hidden)return;show('sJoin');$('conn').textContent='Conectado ao telão'}}
+
+connect();
+}
+</script>
+</body>
+</html>
