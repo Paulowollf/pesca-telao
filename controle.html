@@ -152,21 +152,26 @@ const buzz=p=>{try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}};
 try{$('name').value=localStorage.getItem('pesca-nome')||''}catch(e){}
 
 // ---------- conexão ----------
-let peer=null,conn=null,joined=false,tries=0;
+let peer=null,conn=null,joined=false,tries=0,heard=Date.now();
 function send(m){if(conn&&conn.open){try{conn.send(m)}catch(e){}}}
 function connect(){
   if(!/^[a-z0-9]{4,16}$/.test(sala)){show('sErr');$('errTxt').textContent='Este link está incompleto. Escaneie o QR code do telão de novo.';return}
   if(!window.Peer){show('sErr');return}
   $('conn').textContent='Conectando ao telão…';
   if(!peer||peer.destroyed){peer=new Peer({debug:0});peer.on('error',e=>{if(e.type==='peer-unavailable'){fail('O telão não está aberto agora. Peça para alguém da loja iniciar o jogo no telão.')}else if(!conn||!conn.open)fail()});peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}})}
-  const go=()=>{conn=peer.connect('pqpesca-'+sala,{reliable:true});
-    conn.on('open',()=>{tries=0;$('conn').textContent='Conectado ao telão';if(joined)send({t:'hello',name:myName()})});
-    conn.on('data',onMsg);
-    conn.on('close',()=>{if(tries++<3)setTimeout(connect,1500);else fail()})};
+  const go=()=>{const c=peer.connect('pqpesca-'+sala,{reliable:true});conn=c;
+    c.on('open',()=>{tries=0;heard=Date.now();$('conn').textContent='Conectado ao telão';if(joined)send({t:'hello',name:myName(),id:myId})});
+    c.on('data',m=>{heard=Date.now();onMsg(m)});
+    c.on('close',()=>{if(c!==conn)return;if(tries++<3)setTimeout(connect,1500);else fail()})};
   peer.open?go():peer.once('open',go)}
 function fail(txt){if(txt)$('errTxt').textContent=txt;show('sErr')}
 $('retry').addEventListener('click',()=>{tries=0;show(joined?'sWait':'sJoin');connect()});
 const myName=()=>($('name').value.trim()||'Jogador').slice(0,14);
+// identidade fixa deste celular: se a página recarregar, o telão devolve o mesmo lugar na fila
+let myId='';try{myId=localStorage.getItem('pesca-id')||''}catch(e){}
+if(!myId){myId=Math.random().toString(36).slice(2,12);try{localStorage.setItem('pesca-id',myId)}catch(e){}}
+// sinal de vida: o telão responde cada 'ping'; sem resposta por 8 s, refaz a conexão e o telão devolve a situação certa
+setInterval(()=>{if(!joined)return;send({t:'ping'});if(conn&&conn.open&&Date.now()-heard>8000){const c=conn;conn=null;try{c.close()}catch(e){}heard=Date.now();connect()}},2000);
 
 // ---------- sensores ----------
 let vec=null,gyro=false,padYaw=0,padPitch=0,lastSend=0;
@@ -219,7 +224,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&joined)ke
 
 // ---------- botões ----------
 $('join').addEventListener('click',async()=>{try{localStorage.setItem('pesca-nome',$('name').value.trim())}catch(e){}
-  await askMotion();keepAwake();joined=true;show('sWait');$('pos').textContent='…';if(conn&&conn.open)send({t:'hello',name:myName()});else connect()});
+  await askMotion();keepAwake();joined=true;show('sWait');$('pos').textContent='…';if(conn&&conn.open)send({t:'hello',name:myName(),id:myId});else connect()});
 function startWith(m){padYaw=0;padPitch=0;setMode(m);send({t:'start',mode});buzz(30)}
 $('lockBtn').addEventListener('click',lockAim);
 $('unlockBtn').addEventListener('click',unlockAim);
@@ -232,7 +237,7 @@ cb.addEventListener('pointerdown',e=>{if(cb.disabled)return;e.preventDefault();h
 const rel=()=>{if(!holding)return;holding=false;cb.classList.remove('hold');send({t:'cast'});buzz([10,40,25])};
 ['pointerup','pointercancel','pointerleave'].forEach(n=>cb.addEventListener(n,rel));
 cb.addEventListener('contextmenu',e=>e.preventDefault());
-$('again').addEventListener('click',()=>{send({t:'again',name:myName()});show('sWait');$('pos').textContent='…'});
+$('again').addEventListener('click',()=>{send({t:'again',name:myName(),id:myId});show('sWait');$('pos').textContent='…'});
 $('copy').addEventListener('click',async()=>{const c=$('eCode').textContent;try{await navigator.clipboard.writeText(c);$('copy').textContent='Copiado!'}catch(e){const r=document.createRange();r.selectNodeContents($('eCode'));const s=getSelection();s.removeAllRanges();s.addRange(r);$('copy').textContent='Selecionado: copie'}});
 
 // ---------- mensagens do telão ----------

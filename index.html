@@ -226,11 +226,24 @@ function endTurn(){if(player){send(player,{t:'idle'})}player=null;mouseMode=fals
 function updQueue(){queue.forEach((p,i)=>send(p,{t:'wait',pos:i+1}));$('queueTxt').textContent=queue.length?(queue.length===1?'1 pessoa na fila':queue.length+' pessoas na fila'):''}
 function promote(){if(player||mouseMode||!queue.length){updQueue();return}player=queue.shift();calib=null;G.state='ready';G.readyT=nowS()+60;send(player,{t:'ready'});
   show('attract');$('queueTxt').textContent='Vez de '+player.name+': aponte o celular para o telão e toque em Começar';updQueue()}
-function drop(conn){const i=queue.findIndex(p=>p.conn===conn);if(i>=0)queue.splice(i,1);if(player&&player.conn===conn){player=null;if(G.state!=='attract')endTurn();else promote()}updQueue()}
-function onData(conn,m){if(!m||typeof m!=='object')return;
-  if(m.t==='hello'){let p=queue.find(p=>p.conn===conn)||(player&&player.conn===conn?player:null);const name=String(m.name||'').replace(/[<>]/g,'').trim().slice(0,14)||'Jogador';
-    if(p){p.name=name}else{queue.push({conn,name});promote()}updQueue();return}
-  if(!player||player.conn!==conn){if(m.t==='again'&&!queue.some(p=>p.conn===conn)){queue.push({conn,name:String(m.name||'Jogador').slice(0,14)});promote()}return}
+function drop(conn){seen.delete(conn);const i=queue.findIndex(p=>p.conn===conn);if(i>=0)queue.splice(i,1);if(player&&player.conn===conn){player=null;if(G.state!=='attract')endTurn();else promote()}updQueue()}
+// cada celular manda sinal de vida a cada 2 s; quem some por 10 s sai da fila (evita "jogador fantasma")
+const seen=new Map();const alive=c=>seen.set(c,nowS());
+setInterval(()=>{const t=nowS();[...queue,...(player?[player]:[])].forEach(p=>{if(t-(seen.get(p.conn)||t)>10){try{p.conn.close()}catch(e){}drop(p.conn)}});
+  if(!player&&queue.length&&!mouseMode&&G.state==='attract')promote()},1000);
+const cleanName=n=>String(n||'').replace(/[<>]/g,'').trim().slice(0,14)||'Jogador';
+// o mesmo celular voltando (página recarregada ou conexão refeita) assume o lugar antigo em vez de entrar no fim da fila
+function rejoin(conn,id){if(!id)return null;const p=(player&&player.id===id)?player:queue.find(q=>q.id===id);if(!p||p.conn===conn)return p||null;
+  const old=p.conn;p.conn=conn;seen.delete(old);try{old.close()}catch(e){}
+  if(p===player){if(G.state==='ready')send(p,{t:'ready'});else if(G.state==='play'||G.state==='fly'||G.state==='result')send(p,{t:'play',cast:Math.min(G.casts+1,CASTS),max:CASTS});else if(G.state==='over'){endTurn();return null}}
+  return p}
+function onData(conn,m){if(!m||typeof m!=='object')return;alive(conn);
+  if(m.t==='ping'){send({conn},{t:'pong'});return}
+  if(m.t==='hello'){const id=typeof m.id==='string'?m.id.slice(0,24):'';const name=cleanName(m.name);
+    if(mouseMode&&G.state!=='over'){mouseMode=false;endTurn()}  // celular tem prioridade sobre o teste com mouse
+    let p=queue.find(p=>p.conn===conn)||(player&&player.conn===conn?player:null)||rejoin(conn,id);
+    if(p){p.name=name}else{queue.push({conn,name,id});promote()}updQueue();return}
+  if(!player||player.conn!==conn){if(m.t==='again'&&!queue.some(p=>p.conn===conn)){const id=typeof m.id==='string'?m.id.slice(0,24):'';if(!rejoin(conn,id)){queue.push({conn,name:cleanName(m.name),id});promote()}updQueue()}return}
   if(m.t==='o'&&Array.isArray(m.v)){lastVec=m.v;if(!calib)calib=vecAng(m.v);return}
   if(m.t==='start'&&G.state==='ready'){player.mode=m.mode==='movimento'?'movimento':'botao';calib=lastVec?vecAng(lastVec):null;begin();return}
   if(m.t==='mode'){player.mode=m.mode==='movimento'?'movimento':'botao';G.lock=false;if(G.state==='play')hint(modeHint());return}
@@ -322,7 +335,7 @@ function frame(ts){const t=ts/1000,dt=Math.min(.05,t-(last||t)),raw=t-(last||t);
   if(G.state==='result'&&t>G.next)nextCast();
   // jogador parado: libera o telão para o próximo
   if(G.state==='ready'&&nowS()>G.readyT)endTurn();
-  if(G.state==='play'&&!armed&&!mouseMode&&nowS()>G.idleT)finish();
+  if(G.state==='play'&&!armed&&nowS()>G.idleT)finish();
   if(G.state==='over'){const left=Math.max(0,Math.ceil(G.next-nowS()));$('oNext').textContent=queue.length?'Próximo jogador em '+left+' s':'Toque em Jogar de novo no celular ('+left+' s)';if(nowS()>G.next)endTurn()}
   if(G.state==='ready'&&player){$('queueTxt').textContent='Vez de '+player.name+': aponte o celular para o telão e toque em Começar'}
   if(toastT&&nowS()>toastT){$('toast').hidden=true;toastT=0}
