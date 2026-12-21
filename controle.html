@@ -154,7 +154,7 @@ const NS='paraqueda-pesca-v1/',BROKERS=[{n:'hivemq',url:'wss://broker.hivemq.com
 const myName=()=>($('name').value.trim()||'Jogador').slice(0,14);
 let myId='';try{myId=localStorage.getItem('pesca-id')||''}catch(e){}
 if(!myId){myId=Math.random().toString(36).slice(2,12);try{localStorage.setItem('pesca-id',myId)}catch(e){}}
-const qc=(new URLSearchParams(location.search).get('c')||'').replace(/\D/g,'').slice(0,4);if(qc)$('code').value=qc;
+const qc=(new URLSearchParams(location.search).get('c')||'').replace(/\D/g,'').slice(0,4);if(qc){$('code').value=qc;$('code').closest('main').querySelector('.lbl').textContent='Código do telão (já preenchido)'}
 let cl=null,bi=0,code='',joined=false,heard=0,tel=null,waitT=null,expired=false;
 function send(m){if(cl&&cl.connected&&code){m.id=myId;try{cl.publish(NS+code+'/up',JSON.stringify(m))}catch(e){}}}
 function tryBroker(i){return new Promise(res=>{if(!window.mqtt)return res(null);
