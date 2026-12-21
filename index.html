@@ -178,6 +178,8 @@ function newTarget(){const i=G.casts,a=rand(-24,24)*D,d=rand(9,18);G.target={x:-
 function tpos(t){const T=G.target,d=Math.hypot(T.x,T.y),s=Math.sin(t*.7+T.ph)*T.drift;return[T.x+T.y/d*s,T.y-T.x/d*s]}
 newTarget();
 
+const flick=()=>!mouseMode&&!!player&&player.mode==='movimento';
+function modeHint(){return mouseMode?'Mova o mouse para mirar. Segure o botão do mouse e solte na faixa amarela.':flick()?'Mire no alvo, levante o celular para trás e lance para frente. Quanto mais forte, mais longe.':'Aponte o celular para o alvo. Segure o botão e solte com a força na faixa amarela.'}
 function hint(s){$('hint').textContent=s;$('hint').hidden=!s}
 function hud(){$('hName').textContent=player?player.name:'Teste';$('hScore').textContent=G.score;$('hCast').textContent=Math.min(G.casts+1,CASTS)+'/'+CASTS}
 function toast(a,b){$('tTitle').textContent=a;$('tSub').textContent=b;$('toast').hidden=false;toastT=nowS()+2}
@@ -186,11 +188,13 @@ function send(p,m){try{p&&p.conn&&p.conn.open&&p.conn.send(m)}catch(e){}}
 function show(view){$('attract').hidden=view!=='attract';$('over').hidden=view!=='over';const g=view==='game';$('hud').hidden=$('power').hidden=!g;if(!g)hint('')}
 
 function begin(){G.casts=0;G.score=0;G.fish=[];G.hits=0;G.won=false;G.ripples=[];G.lure=null;armed=false;newTarget();G.state='play';tX=aimX=W/2;tY=aimY=H/2;
-  show('game');hud();hint(mouseMode?'Mova o mouse para mirar. Segure o botão do mouse e solte na faixa amarela.':'Aponte o celular para o alvo. Segure o botão e solte com a força na faixa amarela.');
+  G.lock=false;G.lastP=0;show('game');hud();hint(modeHint());
   send(player,{t:'play',cast:1,max:CASTS});G.idleT=nowS()+60;ambience()}
 
 function arm(){if(G.state!=='play'||armed)return;armed=true;armT=nowS();reelStop();reel=sfx('carretilha',.55,true)}
-function cast(){if(!armed||G.state!=='play')return;const p=power();armed=false;reelStop();sfx('arremesso',.9);hint('');
+function cast(){if(!armed||G.state!=='play')return;const p=power();armed=false;reelStop();G.lastP=p;throwLure(p)}
+function castP(p){if(G.state!=='play')return;armed=false;reelStop();G.lastP=p;throwLure(p)}
+function throwLure(p){sfx('arremesso',.9);hint('');G.lock=false;
   const s=Math.min(3,shake*.03),j=()=>(rand(-1,1)+rand(-1,1))/2*s;
   const w=unproj(aimX,aimY),yaw=Math.atan2(-w[0],w[1])/D+j(),dist=Math.max(1.5,p*MAX+j()*.2);
   const v=[-Math.sin(yaw*D),Math.cos(yaw*D)];
@@ -206,7 +210,7 @@ function land(t){const L=G.lure;L.land=true;G.ripples.push({x:L.e[0],y:L.e[1],t0
     title=rad>lat?(dl<dt?'Faltou força':'Força demais'):'Errou a mira';sub='A isca caiu a '+d.toFixed(1).replace('.',',')+' m do alvo';sfx('errou',.7)}
   G.score+=pts;G.casts++;hud();toast(title,sub);send(player,{t:'result',title,sub,score:G.score,hit:pts>0,cast:G.casts,max:CASTS});G.state='result';G.next=t+2.2}
 
-function nextCast(){G.lure=null;if(G.casts>=CASTS){finish();return}newTarget();G.state='play';G.idleT=nowS()+60;send(player,{t:'play',cast:G.casts+1,max:CASTS})}
+function nextCast(){G.lure=null;G.lock=false;if(G.casts>=CASTS){finish();return}newTarget();G.state='play';if(G.casts<2)hint(modeHint());G.idleT=nowS()+60;send(player,{t:'play',cast:G.casts+1,max:CASTS})}
 
 function finish(){G.state='over';const name=player?player.name:'Teste';let pos=0;if(player&&G.score>0)pos=addRank(name,G.score);
   $('oName').textContent=name;$('oScore').textContent=G.score+' pts';
@@ -216,7 +220,7 @@ function finish(){G.state='over';const name=player?player.name:'Teste';let pos=0
   send(player,{t:'end',score:G.score,won:G.won,pos,fish:G.fish,cupom:G.won?CLASSE.cupom:'',desconto:CLASSE.desconto,nome:CLASSE.nome,link:CLASSE.link,regra:'Acerte o alvo e ganhe o cupom'});
   G.next=nowS()+12}
 
-function endTurn(){if(player){send(player,{t:'idle'})}player=null;mouseMode=false;calib=null;lastVec=null;armed=false;reelStop();G.state='attract';show('attract');newTarget();promote()}
+function endTurn(){if(player){send(player,{t:'idle'})}player=null;mouseMode=false;calib=null;lastVec=null;armed=false;G.lock=false;reelStop();G.state='attract';show('attract');newTarget();promote()}
 
 // ---------- fila de jogadores (PeerJS) ----------
 function updQueue(){queue.forEach((p,i)=>send(p,{t:'wait',pos:i+1}));$('queueTxt').textContent=queue.length?(queue.length===1?'1 pessoa na fila':queue.length+' pessoas na fila'):''}
@@ -228,12 +232,16 @@ function onData(conn,m){if(!m||typeof m!=='object')return;
     if(p){p.name=name}else{queue.push({conn,name});promote()}updQueue();return}
   if(!player||player.conn!==conn){if(m.t==='again'&&!queue.some(p=>p.conn===conn)){queue.push({conn,name:String(m.name||'Jogador').slice(0,14)});promote()}return}
   if(m.t==='o'&&Array.isArray(m.v)){lastVec=m.v;if(!calib)calib=vecAng(m.v);return}
-  if(m.t==='start'&&G.state==='ready'){calib=lastVec?vecAng(lastVec):null;begin();return}
+  if(m.t==='start'&&G.state==='ready'){player.mode=m.mode==='movimento'?'movimento':'botao';calib=lastVec?vecAng(lastVec):null;begin();return}
+  if(m.t==='mode'){player.mode=m.mode==='movimento'?'movimento':'botao';G.lock=false;if(G.state==='play')hint(modeHint());return}
+  if(m.t==='lock'){if(G.state==='play'&&!armed){G.lock=true;G.idleT=nowS()+60;if(Array.isArray(m.v)&&calib){aimFrom(m.v);aimX=tX;aimY=tY;shake=0}hint('Agora lance para frente!')}return}
+  if(m.t==='unlock'){G.lock=false;if(G.state==='play')hint(modeHint());return}
   if(m.t==='center'){if(lastVec)calib=vecAng(lastVec);return}
   if(m.t==='arm'){arm();return}
-  if(m.t==='cast'){cast();return}
+  if(m.t==='cast'){if(typeof m.p==='number')castP(clamp(m.p,0,1));else cast();return}
   if(m.t==='again'&&G.state==='over'){if(queue.length){queue.push(player);player=null;endTurn()}else{G.state='ready';calib=lastVec?vecAng(lastVec):null;begin()}return}
   if(m.t==='leave'){drop(conn)}}
+function aimFrom(v){const a=vecAng(v);let dy=a.yaw-calib.yaw;dy=((dy+540)%360)-180;const dp=a.pitch-calib.pitch;tX=clamp(W/2-dy/22*(W/2),0,W);tY=clamp(H/2-dp/14*(H/2),0,H)}
 const vecAng=v=>({yaw:Math.atan2(-v[0],v[1])/D,pitch:Math.asin(clamp(v[2],-1,1))/D});
 
 let peer=null;
@@ -286,8 +294,7 @@ function crosshair(){const steady=shake<10,c=steady?'#f4fbfd':'#ff4b1f',x=aimX,y
 let last=0,prevA=null;
 function frame(ts){const t=ts/1000,dt=Math.min(.05,t-(last||t)),raw=t-(last||t);last=t;
   // mira: celular (vetor do topo do aparelho) ou mouse
-  if(!mouseMode&&player&&lastVec&&calib&&(G.state==='play'||G.state==='fly'||G.state==='result')){const a=vecAng(lastVec);let dy=a.yaw-calib.yaw;dy=((dy+540)%360)-180;const dp=a.pitch-calib.pitch;
-    tX=clamp(W/2-dy/22*(W/2),0,W);tY=clamp(H/2-dp/14*(H/2),0,H)}
+  if(!mouseMode&&player&&lastVec&&calib&&!G.lock&&G.state==='play')aimFrom(lastVec);
   else if(!mouseMode&&G.state==='attract'){tX=W/2+Math.sin(t*.5)*W*.12;tY=H*.62+Math.sin(t*.8)*H*.05}
   const k=Math.min(1,dt*14);const ox=aimX,oy=aimY;aimX+=(tX-aimX)*k;aimY+=(tY-aimY)*k;
   if(raw>0){const sp=Math.hypot(aimX-ox,aimY-oy)/raw/F/D;shake+=(sp-shake)*Math.min(1,raw*6)}
@@ -295,7 +302,7 @@ function frame(ts){const t=ts/1000,dt=Math.min(.05,t-(last||t)),raw=t-(last||t);
   if(G.state==='play'||G.state==='fly'||G.state==='result'){crosshair();
     const w=unproj(aimX,aimY);let z=-1;if(w[2]<-.01){const kk=EYE/-w[2];z=Math.hypot(w[0]*kk,w[1]*kk)/MAX}
     const rr=(G.target?G.target.r*.7:1)/MAX,lo=clamp(z-rr,0,1),hi=clamp(z+rr,0,1);$('pZone').hidden=z<0||lo>=1;$('pZone').style.bottom=lo*100+'%';$('pZone').style.height=(hi-lo)*100+'%';
-    $('pFill').style.height=(G.state==='play'?power():0)*100+'%';if(reel)reel.playbackRate.value=.8+power()*.7}
+    $('pFill').style.height=(flick()?(G.lastP||0):(G.state==='play'?power():0))*100+'%';if(reel)reel.playbackRate.value=.8+power()*.7}
   if(G.state==='result'&&t>G.next)nextCast();
   // jogador parado: libera o telão para o próximo
   if(G.state==='ready'&&nowS()>G.readyT)endTurn();
