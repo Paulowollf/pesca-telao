@@ -60,6 +60,8 @@ button:focus-visible,.btn:focus-visible,input:focus-visible{outline:3px solid #f
 .ticket .btn.ghost{color:var(--deep);border-color:rgba(3,44,61,.35)}
 .score{font:italic 800 70px/1 Saira,sans-serif}
 .err{color:var(--gold);font-weight:800}
+.lbl{font-weight:800;margin-top:6px}
+.codeIn{font:italic 800 46px Saira,sans-serif;letter-spacing:.3em;padding:10px 0 10px .3em;width:min(100%,240px)}
 </style>
 </head>
 <body>
@@ -67,18 +69,13 @@ button:focus-visible,.btn:focus-visible,input:focus-visible{outline:3px solid #f
 <main id="sJoin">
   <img class="logo" src="logo.png" alt="Paraqueda Pesca" width="900" height="271">
   <h1>Pesca de precisão</h1>
-  <p>Seu celular vai virar a vara de pesca. Digite seu nome para aparecer no telão.</p>
+  <p>Seu celular vai virar a vara de pesca.</p>
+  <label class="lbl" for="code">Código que aparece no telão</label>
+  <input id="code" class="codeIn" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="0000">
   <input id="name" maxlength="14" autocomplete="given-name" placeholder="Seu nome" aria-label="Seu nome">
-  <button id="join" type="button">Entrar na fila</button>
-  <p class="muted" id="conn">Conectando ao telão…</p>
-</main>
-
-<main id="sWait" hidden>
-  <img class="logo" src="logo.png" alt="Paraqueda Pesca" width="900" height="271">
-  <p>Sua posição na fila</p>
-  <div class="pos" id="pos">1</div>
-  <p class="muted">Fique de olho no telão. Quando chegar a sua vez, este celular vibra.</p>
-  <p class="muted" id="diag" style="font-size:13px;opacity:.6">Diagnóstico: conectando…</p>
+  <button id="join" type="button">Entrar</button>
+  <p class="err" id="joinMsg" hidden></p>
+  <p class="muted" id="conn" style="font-size:13px;opacity:.6"></p>
 </main>
 
 <main id="sReady" hidden>
@@ -142,40 +139,48 @@ button:focus-visible,.btn:focus-visible,input:focus-visible{outline:3px solid #f
   <button id="retry" type="button">Tentar de novo</button>
 </main>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.10.1/mqtt.min.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id),D=Math.PI/180;
-const sala=(new URLSearchParams(location.search).get('sala')||'').toLowerCase();
-const screens=['sJoin','sWait','sReady','sPlay','sEnd','sErr'];
+const screens=['sJoin','sReady','sPlay','sEnd','sErr'];
 const show=s=>screens.forEach(x=>$(x).hidden=x!==s);
 const buzz=p=>{try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}};
 try{$('name').value=localStorage.getItem('pesca-nome')||''}catch(e){}
 
-// ---------- conexão ----------
-let peer=null,conn=null,joined=false,tries=0,heard=Date.now();
-function send(m){if(conn&&conn.open){try{conn.send(m)}catch(e){}}}
-function connect(){
-  if(!/^[a-z0-9]{4,16}$/.test(sala)){show('sErr');$('errTxt').textContent='Este link está incompleto. Escaneie o QR code do telão de novo.';return}
-  if(!window.Peer){show('sErr');return}
-  $('conn').textContent='Conectando ao telão…';
-  if(!peer||peer.destroyed){peer=new Peer({debug:0});peer.on('error',e=>{if(e.type==='peer-unavailable'){fail('O telão não está aberto agora. Peça para alguém da loja iniciar o jogo no telão.')}else if(!conn||!conn.open)fail()});peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}})}
-  const go=()=>{const c=peer.connect('pqpesca-'+sala,{reliable:true});conn=c;
-    c.on('open',()=>{tries=0;heard=Date.now();$('conn').textContent='Conectado ao telão';if(joined)send({t:'hello',name:myName(),id:myId})});
-    c.on('data',m=>{heard=Date.now();onMsg(m)});
-    c.on('close',()=>{if(c!==conn)return;if(tries++<3)setTimeout(connect,1500);else fail()})};
-  peer.open?go():peer.once('open',go)}
-function fail(txt){if(txt)$('errTxt').textContent=txt;show('sErr')}
-$('retry').addEventListener('click',()=>{tries=0;show(joined?'sWait':'sJoin');connect()});
+// ---------- conexão pelo servidor intermediário (MQTT) ----------
+// O celular não se liga direto no telão (muitas redes bloqueiam): os dois trocam mensagens por um servidor público.
+const NS='paraqueda-pesca-v1/',BROKERS=[{n:'hivemq',url:'wss://broker.hivemq.com:8884/mqtt',hz:15},{n:'emqx',url:'wss://broker.emqx.io:8084/mqtt',hz:8}];
 const myName=()=>($('name').value.trim()||'Jogador').slice(0,14);
-// identidade fixa deste celular: se a página recarregar, o telão devolve o mesmo lugar na fila
 let myId='';try{myId=localStorage.getItem('pesca-id')||''}catch(e){}
 if(!myId){myId=Math.random().toString(36).slice(2,12);try{localStorage.setItem('pesca-id',myId)}catch(e){}}
-// sinal de vida: o telão responde cada 'ping'; sem resposta por 8 s, refaz a conexão e o telão devolve a situação certa
-let tel=null;
-setInterval(()=>{const s=conn&&conn.open?(Date.now()-heard<5000?'conectado':'sem resposta há '+Math.round((Date.now()-heard)/1000)+' s'):'conectando';
-  $('diag').textContent='Diagnóstico: '+s+(tel?' · telão '+(tel.ver||'antigo')+' · na vez: '+(tel.vez||'ninguém')+' · '+(tel.eu?'você':'fila '+(tel.pos||'—'))+' · '+tel.est:'')+' · id '+myId.slice(0,4)},1000);
-setInterval(()=>{if(!joined)return;send({t:'ping'});if(conn&&conn.open&&Date.now()-heard>8000){const c=conn;conn=null;try{c.close()}catch(e){}heard=Date.now();connect()}},2000);
+const qc=(new URLSearchParams(location.search).get('c')||'').replace(/\D/g,'').slice(0,4);if(qc)$('code').value=qc;
+let cl=null,bi=0,code='',joined=false,heard=0,tel=null,waitT=null,expired=false;
+function send(m){if(cl&&cl.connected&&code){m.id=myId;try{cl.publish(NS+code+'/up',JSON.stringify(m))}catch(e){}}}
+function tryBroker(i){return new Promise(res=>{if(!window.mqtt)return res(null);
+  const c=mqtt.connect(BROKERS[i].url,{clientId:'cel-'+myId+'-'+Math.random().toString(36).slice(2,6),reconnectPeriod:3000,connectTimeout:7000,keepalive:20});
+  let done=false;const t=setTimeout(()=>{if(!done){done=true;try{c.end(true)}catch(e){}res(null)}},8000);
+  c.on('connect',()=>{if(!done){done=true;clearTimeout(t);res(c)}});c.on('error',()=>{})})}
+async function ensureNet(){if(cl&&cl.connected)return true;
+  if(cl){try{cl.end(true)}catch(e){}cl=null}
+  for(let i=0;i<BROKERS.length;i++){$('conn').textContent='Conectando ao servidor '+(i+1)+'…';const c=await tryBroker(i);
+    if(c){cl=c;bi=i;cl.on('message',(t,buf)=>{let m;try{m=JSON.parse(buf.toString())}catch(e){return}heard=Date.now();onMsg(m)});return true}}
+  return false}
+function joinMsg(t){$('joinMsg').textContent=t;$('joinMsg').hidden=!t}
+function joinBtn(on){$('join').disabled=!on;$('join').textContent=on?'Entrar':'Conectando…'}
+async function enter(c){joinMsg('');joinBtn(false);
+  if(!await ensureNet()){joinBtn(true);joinMsg('Sem conexão com a internet. Confira o Wi-Fi ou o 4G e tente de novo.');return}
+  if(code&&code!==c){try{cl.unsubscribe(NS+code+'/down/'+myId)}catch(e){}}
+  code=c;expired=false;heard=Date.now();
+  cl.subscribe(NS+code+'/down/'+myId,()=>{joined=true;send({t:'hello',name:myName(),ver:'v5'})});
+  clearTimeout(waitT);waitT=setTimeout(()=>{if(!$('sJoin').hidden){joined=false;joinBtn(true);joinMsg('Não achei o telão com o código '+code+'. Confira os 4 números no telão.')}},7000)}
+function backToJoin(t){joined=false;playing=false;show('sJoin');joinBtn(true);joinMsg(t||'');$('code').value='';$('code').focus()}
+// sinal de vida a cada 2 s; sem resposta do telão por 12 s, volta para a tela do código
+setInterval(()=>{const on=cl&&cl.connected;$('conn').textContent=on?'Servidor '+BROKERS[bi].n+' conectado'+(tel?' · telão '+tel.ver:''):(cl?'Reconectando ao servidor…':'');
+  if(!joined||!$('sJoin').hidden&&!code)return;send({t:'ping'});
+  if($('sEnd').hidden&&$('sJoin').hidden&&Date.now()-heard>12000)backToJoin('Perdi a conexão com o telão. Digite o código de novo.')},2000);
+$('retry').addEventListener('click',()=>location.reload());
+addEventListener('pagehide',()=>{if(joined&&$('sEnd').hidden)send({t:'leave'})});
 
 // ---------- sensores ----------
 let vec=null,gyro=false,padYaw=0,padPitch=0,lastSend=0;
@@ -214,7 +219,7 @@ async function askMotion(){try{if(window.DeviceOrientationEvent&&typeof DeviceOr
   try{if(window.DeviceMotionEvent&&typeof DeviceMotionEvent.requestPermission==='function'){await DeviceMotionEvent.requestPermission()}}catch(e){}
   addEventListener('deviceorientation',onOri);addEventListener('devicemotion',onMot)}
 function padVec(){const y=padYaw*D,p=padPitch*D;return[-Math.sin(y)*Math.cos(p),Math.cos(y)*Math.cos(p),Math.sin(p)]}
-function loop(t){if(t-lastSend>33&&fs==='aim'){lastSend=t;const v=gyro?vec:padVec();if(v)send({t:'o',v:v.map(x=>Math.round(x*1e4)/1e4)})}requestAnimationFrame(loop)}
+function loop(t){if(t-lastSend>1000/BROKERS[bi].hz&&fs==='aim'&&joined&&$('sJoin').hidden){lastSend=t;const v=gyro?vec:padVec();if(v)send({t:'o',v:v.map(x=>Math.round(x*1e4)/1e4)})}requestAnimationFrame(loop)}
 requestAnimationFrame(loop);
 // arrastar para mirar (quando o celular não tem giroscópio)
 let drag=null;
@@ -227,8 +232,10 @@ let lock=null;async function keepAwake(){try{if('wakeLock' in navigator&&!lock){
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&joined)keepAwake()});
 
 // ---------- botões ----------
-$('join').addEventListener('click',async()=>{try{localStorage.setItem('pesca-nome',$('name').value.trim())}catch(e){}
-  await askMotion();keepAwake();joined=true;show('sWait');$('pos').textContent='…';if(conn&&conn.open)send({t:'hello',name:myName(),id:myId});else connect()});
+$('code').addEventListener('input',()=>{$('code').value=$('code').value.replace(/\D/g,'').slice(0,4)});
+$('join').addEventListener('click',async()=>{const c=$('code').value.replace(/\D/g,'');if(c.length!==4){joinMsg('Digite os 4 números que aparecem no telão.');$('code').focus();return}
+  try{localStorage.setItem('pesca-nome',$('name').value.trim())}catch(e){}
+  await askMotion();keepAwake();enter(c)});
 function startWith(m){padYaw=0;padPitch=0;setMode(m);send({t:'start',mode});buzz(30)}
 $('lockBtn').addEventListener('click',lockAim);
 $('unlockBtn').addEventListener('click',unlockAim);
@@ -241,14 +248,16 @@ cb.addEventListener('pointerdown',e=>{if(cb.disabled)return;e.preventDefault();h
 const rel=()=>{if(!holding)return;holding=false;cb.classList.remove('hold');send({t:'cast'});buzz([10,40,25])};
 ['pointerup','pointercancel','pointerleave'].forEach(n=>cb.addEventListener(n,rel));
 cb.addEventListener('contextmenu',e=>e.preventDefault());
-$('again').addEventListener('click',()=>{send({t:'again',name:myName(),id:myId});show('sWait');$('pos').textContent='…'});
+$('again').addEventListener('click',()=>{if(expired||!cl||!cl.connected){backToJoin('Digite o novo código que aparece no telão.');return}
+  send({t:'again',name:myName()});clearTimeout(waitT);waitT=setTimeout(()=>{if(!$('sEnd').hidden)backToJoin('Digite o novo código que aparece no telão.')},5000)});
 $('copy').addEventListener('click',async()=>{const c=$('eCode').textContent;try{await navigator.clipboard.writeText(c);$('copy').textContent='Copiado!'}catch(e){const r=document.createRange();r.selectNodeContents($('eCode'));const s=getSelection();s.removeAllRanges();s.addRange(r);$('copy').textContent='Selecionado: copie'}});
 
 // ---------- mensagens do telão ----------
 function onMsg(m){if(!m||typeof m!=='object')return;
-  if(m.t==='pong'){tel=m;if(m.pos&&!$('sWait').hidden)$('pos').textContent=m.pos;return}
-  if(m.t==='wait'){show('sWait');$('pos').textContent=m.pos}
-  else if(m.t==='ready'){show('sReady');readyBtns();buzz([80,60,80])}
+  if(m.t==='pong'){tel=m;return}
+  if(m.t==='ready'||m.t==='play'||m.t==='busy')clearTimeout(waitT);
+  if(m.t==='busy'){joined=false;joinBtn(true);show('sJoin');joinMsg('Telão ocupado: '+m.vez+' está jogando. Quando acabar, aparece um código novo no telão.');return}
+  if(m.t==='ready'){show('sReady');readyBtns();buzz([80,60,80])}
   else if(m.t==='play'){show('sPlay');$('pad').hidden=gyro;$('cCast').textContent=m.cast+'/'+m.max;cb.disabled=false;$('res').hidden=true;$('tip').hidden=false;
     setMode(mode);playing=true;flickUI('aim');keepAwake()}
   else if(m.t==='result'){cb.disabled=true;playing=false;fs='aim';$('cScore').textContent=m.score;$('tip').hidden=true;const r=$('res');r.replaceChildren();const b=document.createElement('b');b.textContent=m.title;r.append(b,document.createTextNode(m.sub));r.hidden=false;buzz(m.hit?[60,40,60,40,120]:120)}
@@ -256,9 +265,7 @@ function onMsg(m){if(!m||typeof m!=='object')return;
     $('eRank').textContent=m.pos?m.pos+'º lugar no ranking de hoje':'';
     $('eWin').hidden=!m.won;$('eMiss').hidden=!!m.won;
     if(m.won){$('eOff').textContent=m.desconto+' OFF';$('eTxt').textContent='em '+String(m.nome).toLowerCase()+' na loja online';$('eCode').textContent=m.cupom;$('eUse').href=m.link;$('copy').textContent='Copiar cupom';buzz([100,50,100,50,200])}}
-  else if(m.t==='idle'){if(!$('sEnd').hidden)return;show('sJoin');$('conn').textContent='Conectado ao telão'}}
-
-connect();
+  else if(m.t==='idle'){if(!$('sEnd').hidden){expired=true;return}backToJoin('Sua vez acabou. Para jogar de novo, digite o código novo do telão.')}}
 }
 </script>
 </body>

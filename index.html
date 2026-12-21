@@ -31,7 +31,11 @@ h1,h2,.big{font-family:Saira,sans-serif;font-style:italic;font-weight:800;line-h
 .rank li:first-child{background:rgba(255,207,51,.25)}
 .join{justify-self:center;text-align:center;background:var(--foam);color:var(--deep);border-radius:2vw;padding:3vh 2.4vw;box-shadow:0 2vh 6vh rgba(0,0,0,.4);width:min(100%,34vw)}
 .join h2{font-size:clamp(24px,2.6vw,56px);margin-bottom:1.5vh}
-#qr{width:min(28vw,46vh);aspect-ratio:1;margin:0 auto 1.5vh}
+#qr{width:min(11vw,18vh);aspect-ratio:1;flex:none}
+.qrRow{display:flex;align-items:center;gap:1vw;margin:1.2vh 0 2vh;text-align:left}
+.stepTxt{font-weight:800;margin:.4vh 0}
+.url{font:800 clamp(18px,1.7vw,36px)/1.2 Nunito,sans-serif;color:var(--buoy);word-break:break-all}
+.bigCode{font:italic 800 clamp(60px,8vw,170px)/1 Saira,sans-serif;letter-spacing:.08em;color:var(--deep)}
 #qr svg{width:100%;height:100%;display:block}
 .join p{margin:.4vh 0;font-weight:700}
 .small{font-size:.75em;opacity:.75}
@@ -66,7 +70,7 @@ h1,h2,.big{font-family:Saira,sans-serif;font-style:italic;font-weight:800;line-h
 #boot .ghost{background:transparent;border:.2vw solid rgba(244,251,253,.5)}
 #boot p{max-width:46em;margin:1.5vh auto}
 button:focus-visible{outline:3px solid #fff;outline-offset:3px}
-@media (max-aspect-ratio:1/1){#attract{grid-template-columns:1fr;overflow:auto}.promo,.rank{max-width:none}.join{width:100%}#qr{width:60vw}}
+@media (max-aspect-ratio:1/1){#attract{grid-template-columns:1fr;overflow:auto}.promo,.rank{max-width:none}.join{width:100%}#qr{width:24vw}}
 </style>
 </head>
 <body>
@@ -81,11 +85,19 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
     <div class="rank"><h2>Ranking de hoje</h2><ol id="rank"></ol></div>
   </div>
   <div class="join">
-    <h2>Escaneie para jogar</h2>
-    <div id="qr" role="img" aria-label="QR code para abrir o controle no celular"></div>
-    <p>Abra a câmera do celular e aponte para o código</p>
-    <p class="small">Conecte-se ao Wi-Fi da loja para uma conexão mais rápida</p>
-    <p id="queueTxt"></p>
+    <div id="joinOpen">
+      <h2>Para jogar</h2>
+      <p class="stepTxt">1. No celular, abra o site</p>
+      <div class="url" id="url"></div>
+      <div class="qrRow"><div id="qr" role="img" aria-label="QR code que abre o controle no celular com o código"></div><p class="small">ou aponte a câmera do celular para o QR code</p></div>
+      <p class="stepTxt">2. Digite o código</p>
+      <div class="bigCode" id="code">----</div>
+    </div>
+    <div id="joinBusy" hidden>
+      <h2>Telão ocupado</h2>
+      <p id="busyTxt"></p>
+      <p class="small">Quando a partida acabar, aparece um código novo aqui.</p>
+    </div>
   </div>
 </section>
 
@@ -112,14 +124,14 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
   <div>
     <img class="logo" src="logo.png" alt="Paraqueda Pesca" width="900" height="271" style="margin:0 auto 3vh">
     <h1 style="font-size:clamp(36px,4vw,90px)">Telão pronto</h1>
-    <p>Toque em Iniciar para deixar em tela cheia e liberar o som. Os clientes entram pelo QR code com o celular.</p>
+    <p>Toque em Iniciar para deixar em tela cheia e liberar o som. Os clientes entram pelo celular com o código de 4 números que aparece no telão.</p>
     <button id="go" type="button">Iniciar telão</button>
     <button id="mouse" class="ghost" type="button">Testar com o mouse</button>
   </div>
 </section>
 <div id="status">Conectando…</div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.10.1/mqtt.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script>
 {
@@ -131,14 +143,15 @@ const rand=(a,b)=>a+Math.random()*(b-a),clamp=(x,a,b)=>Math.max(a,Math.min(b,x))
 const FISH=[['Tucunaré',1.2,4.5],['Dourado',2,7],['Robalo',1.5,5],['Pintado',3,9],['Pacu',1,3.5],['Traíra',.6,2.5],['Tilápia',.4,1.6]];
 $('pOff').firstChild.textContent=CLASSE.desconto;$('pNome').textContent=CLASSE.nome;
 
-// ---------- sala e QR code ----------
-const qs=new URLSearchParams(location.search);
-let sala=qs.get('sala');
-if(!sala){try{sala=localStorage.getItem('telao-sala')}catch(e){}}
-if(!sala||!/^[a-z0-9]{4,16}$/.test(sala)){sala=Math.random().toString(36).slice(2,8);try{localStorage.setItem('telao-sala',sala)}catch(e){}}
-const PEER_ID='pqpesca-'+sala;
-const ctrlURL=new URL('controle.html?sala='+sala,location.href).href;
-try{const q=qrcode(0,'M');q.addData(ctrlURL);q.make();$('qr').innerHTML=q.createSvgTag({cellSize:8,margin:2,scalable:true})}catch(e){$('qr').textContent=ctrlURL}
+// ---------- código de entrada ----------
+// O telão mostra um código de 4 números; ele muda a cada partida, então só quem está na loja consegue entrar.
+const VER='v5';
+let code='';
+const joinURL=new URL('j/',location.href);
+$('url').textContent=joinURL.host+joinURL.pathname.replace(/\/$/,'');
+function drawJoin(){$('code').textContent=code;
+  const busy=!!player&&!mouseMode;$('joinOpen').hidden=busy;$('joinBusy').hidden=!busy;if(busy)$('busyTxt').textContent=G.state==='ready'?'Vez de '+player.name+': no celular, toque em Começar':player.name+' está jogando';
+  try{const q=qrcode(0,'M');q.addData(new URL('controle.html?c='+code,location.href).href);q.make();$('qr').innerHTML=q.createSvgTag({cellSize:6,margin:2,scalable:true})}catch(e){}}
 const status=s=>{$('status').textContent=s};
 
 // ---------- ranking do dia ----------
@@ -170,7 +183,7 @@ const hz=(yaw,d,z)=>{const a=yaw*D;return[-Math.sin(a)*d,Math.cos(a)*d,z]};
 // ---------- estado do jogo ----------
 const G={state:'attract',casts:0,score:0,fish:[],hits:0,won:false,target:null,lure:null,ripples:[],next:0};
 let aimX=0,aimY=0,tX=0,tY=0,shake=0,armed=false,armT=0,toastT=0,mouseMode=false,localDemo=0;
-let player=null;const queue=[];let calib=null,lastVec=null;
+let player=null,calib=null,lastVec=null;
 const nowS=()=>performance.now()/1000;
 function power(){if(!armed)return 0;const x=(nowS()-armT)/SWEEP%2;return x<1?x:2-x}
 
@@ -220,30 +233,35 @@ function finish(){G.state='over';const name=player?player.name:'Teste';let pos=0
   send(player,{t:'end',score:G.score,won:G.won,pos,fish:G.fish,cupom:G.won?CLASSE.cupom:'',desconto:CLASSE.desconto,nome:CLASSE.nome,link:CLASSE.link,regra:'Acerte o alvo e ganhe o cupom'});
   G.next=nowS()+12}
 
-function endTurn(){if(player){send(player,{t:'idle'})}player=null;mouseMode=false;calib=null;lastVec=null;armed=false;G.lock=false;reelStop();G.state='attract';show('attract');newTarget();promote()}
+function endTurn(){const had=!!player;if(player){send(player,{t:'idle'})}player=null;mouseMode=false;calib=null;lastVec=null;armed=false;G.lock=false;reelStop();G.state='attract';show('attract');newTarget();if(had)setCode();else drawJoin()}
 
-// ---------- fila de jogadores (PeerJS) ----------
-function updQueue(){queue.forEach((p,i)=>send(p,{t:'wait',pos:i+1}));$('queueTxt').textContent=queue.length?(queue.length===1?'1 pessoa na fila':queue.length+' pessoas na fila'):''}
-function promote(){if(player||mouseMode||!queue.length){updQueue();return}player=queue.shift();calib=null;G.state='ready';G.readyT=nowS()+60;send(player,{t:'ready'});
-  show('attract');$('queueTxt').textContent='Vez de '+player.name+': aponte o celular para o telão e toque em Começar';updQueue()}
-function drop(conn){seen.delete(conn);const i=queue.findIndex(p=>p.conn===conn);if(i>=0)queue.splice(i,1);if(player&&player.conn===conn){player=null;if(G.state!=='attract')endTurn();else promote()}updQueue()}
-// cada celular manda sinal de vida a cada 2 s; quem some por 10 s sai da fila (evita "jogador fantasma")
-const seen=new Map();const alive=c=>seen.set(c,nowS());
-setInterval(()=>{const t=nowS();[...queue,...(player?[player]:[])].forEach(p=>{if(t-(seen.get(p.conn)||t)>10){try{p.conn.close()}catch(e){}drop(p.conn)}});
-  if(!player&&queue.length&&!mouseMode&&G.state==='attract')promote()},1000);
+// ---------- conexão pelo servidor intermediário (MQTT) e jogador único ----------
+// Celular e telão não se ligam direto (muitas redes bloqueiam isso): os dois falam com um servidor público
+// de mensagens. O telão escuta em dois servidores; o celular usa o primeiro que conectar.
+const NS='paraqueda-pesca-v1/',BROKERS=[{n:'hivemq',url:'wss://broker.hivemq.com:8884/mqtt'},{n:'emqx',url:'wss://broker.emqx.io:8084/mqtt'}];
+const topicUp=c=>NS+c+'/up';
+let clients=[],seenT=0;
+function setCode(){const old=code;let c;do{c=String(1000+Math.floor(Math.random()*9000))}while(c===old);code=c;
+  clients.forEach(cl=>{if(cl.connected){if(old)cl.unsubscribe(topicUp(old));cl.subscribe(topicUp(code))}});drawJoin();statusLine()}
+function send(p,m){if(!p||!p.cl||!p.cl.connected)return;try{p.cl.publish(NS+p.code+'/down/'+p.id,JSON.stringify(m))}catch(e){}}
+function startNet(){if(!window.mqtt){status('Sem internet: não deu para carregar a conexão dos celulares.');return}
+  const me='telao-'+Math.random().toString(36).slice(2,10);
+  BROKERS.forEach(b=>{const cl=mqtt.connect(b.url,{clientId:me+'-'+b.n,reconnectPeriod:3000,connectTimeout:10000,keepalive:20});cl.bn=b.n;
+    cl.on('connect',()=>{cl.subscribe(topicUp(code));statusLine()});
+    cl.on('close',statusLine);cl.on('error',()=>{});
+    cl.on('message',(t,buf)=>{if(t!==topicUp(code))return;let m;try{m=JSON.parse(buf.toString())}catch(e){return}if(m&&typeof m.id==='string')onData(cl,m)});
+    clients.push(cl)})}
 const cleanName=n=>String(n||'').replace(/[<>]/g,'').trim().slice(0,14)||'Jogador';
-// o mesmo celular voltando (página recarregada ou conexão refeita) assume o lugar antigo em vez de entrar no fim da fila
-function rejoin(conn,id){if(!id)return null;const p=(player&&player.id===id)?player:queue.find(q=>q.id===id);if(!p||p.conn===conn)return p||null;
-  const old=p.conn;p.conn=conn;seen.delete(old);try{old.close()}catch(e){}
-  if(p===player){if(G.state==='ready')send(p,{t:'ready'});else if(G.state==='play'||G.state==='fly'||G.state==='result')send(p,{t:'play',cast:Math.min(G.casts+1,CASTS),max:CASTS});else if(G.state==='over'){endTurn();return null}}
-  return p}
-function onData(conn,m){if(!m||typeof m!=='object')return;alive(conn);
-  if(m.t==='ping'){const pos=queue.findIndex(p=>p.conn===conn)+1;send({conn},{t:'pong',ver:VER,pos,vez:player?player.name:'',eu:!!player&&player.conn===conn,est:G.state});return}
-  if(m.t==='hello'){const id=typeof m.id==='string'?m.id.slice(0,24):'';const name=cleanName(m.name);
-    if(mouseMode&&G.state!=='over'){mouseMode=false;endTurn()}  // celular tem prioridade sobre o teste com mouse
-    let p=queue.find(p=>p.conn===conn)||(player&&player.conn===conn?player:null)||rejoin(conn,id);
-    if(p){p.name=name}else{queue.push({conn,name,id});promote()}updQueue();return}
-  if(!player||player.conn!==conn){if(m.t==='again'&&!queue.some(p=>p.conn===conn)){const id=typeof m.id==='string'?m.id.slice(0,24):'';if(!rejoin(conn,id)){queue.push({conn,name:cleanName(m.name),id});promote()}updQueue()}return}
+function resend(){if(G.state==='ready')send(player,{t:'ready'});else if(G.state==='play'||G.state==='fly'||G.state==='result')send(player,{t:'play',cast:Math.min(G.casts+1,CASTS),max:CASTS})}
+function onData(cl,m){const id=m.id.slice(0,24),mine=!!player&&player.id===id;
+  if(mine){seenT=nowS();player.cl=cl}
+  if(m.t==='ping'){send({cl,code,id},{t:'pong',ver:VER,vez:player?player.name:'',eu:mine,est:G.state});return}
+  if(m.t==='hello'||(m.t==='again'&&!mine)){
+    if(mouseMode&&G.state!=='over'){mouseMode=false;endTurn()}   // celular tem prioridade sobre o teste com mouse
+    if(!player){player={id,name:cleanName(m.name),cl,code,mode:'botao'};seenT=nowS();calib=null;lastVec=null;G.state='ready';G.readyT=nowS()+60;show('attract');drawJoin();send(player,{t:'ready'});return}
+    if(mine){player.name=cleanName(m.name);if(G.state==='over'){G.state='ready';G.readyT=nowS()+60;show('attract');drawJoin();send(player,{t:'ready'})}else resend();return}
+    send({cl,code,id},{t:'busy',vez:player.name});return}
+  if(!mine)return;
   if(m.t==='o'&&Array.isArray(m.v)){lastVec=m.v;if(!calib)calib=vecAng(m.v);return}
   if(m.t==='start'&&G.state==='ready'){player.mode=m.mode==='movimento'?'movimento':'botao';calib=lastVec?vecAng(lastVec):null;begin();return}
   if(m.t==='mode'){player.mode=m.mode==='movimento'?'movimento':'botao';G.lock=false;if(G.state==='play')hint(modeHint());return}
@@ -252,20 +270,14 @@ function onData(conn,m){if(!m||typeof m!=='object')return;alive(conn);
   if(m.t==='center'){if(lastVec)calib=vecAng(lastVec);return}
   if(m.t==='arm'){arm();return}
   if(m.t==='cast'){if(typeof m.p==='number')castP(clamp(m.p,0,1));else cast();return}
-  if(m.t==='again'&&G.state==='over'){if(queue.length){queue.push(player);player=null;endTurn()}else{G.state='ready';calib=lastVec?vecAng(lastVec):null;begin()}return}
-  if(m.t==='leave'){drop(conn)}}
+  if(m.t==='again'&&G.state==='over'){calib=lastVec?vecAng(lastVec):null;begin();return}
+  if(m.t==='leave'){endTurn()}}
+// jogador que some por 12 s (fechou a página, perdeu o sinal) libera o telão
+setInterval(()=>{if(player&&!mouseMode&&nowS()-seenT>12)endTurn()},1000);
 function aimFrom(v){const a=vecAng(v);let dy=a.yaw-calib.yaw;dy=((dy+540)%360)-180;const dp=a.pitch-calib.pitch;tX=clamp(W/2-dy/22*(W/2),0,W);tY=clamp(H/2-dp/14*(H/2),0,H)}
 const vecAng=v=>({yaw:Math.atan2(-v[0],v[1])/D,pitch:Math.asin(clamp(v[2],-1,1))/D});
 
-let peer=null;
-function startPeer(){if(!window.Peer){status('Sem internet: não deu para carregar a conexão dos celulares.');return}
-  peer=new Peer(PEER_ID,{debug:0});
-  peer.on('open',()=>statusLine());
-  peer.on('connection',c=>{c.on('data',m=>onData(c,m));c.on('close',()=>drop(c));c.on('error',()=>drop(c))});
-  peer.on('disconnected',()=>{status('Reconectando…');setTimeout(()=>{try{peer.reconnect()}catch(e){}},2000)});
-  peer.on('error',e=>{status(e.type==='unavailable-id'?'Este telão já está aberto em outra aba ou computador. Feche a outra para os celulares conectarem aqui.':'Conexão: '+e.type+' · tentando de novo');
-    if(e.type!=='unavailable-id')setTimeout(()=>{try{if(peer.disconnected)peer.reconnect()}catch(x){}},4000)})}
-startPeer();
+setCode();startNet();
 
 // ---------- início e modo mouse ----------
 $('go').addEventListener('click',()=>{audioInit();sfx('clique',.5);try{document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen().catch(()=>{})}catch(e){}$('boot').hidden=true});
@@ -329,11 +341,9 @@ function tick(){const t=nowS();
   if(G.state==='ready'&&t>G.readyT)endTurn();
   if(G.state==='play'&&!armed&&t>G.idleT)finish();
   if(G.state==='over'&&t>G.next)endTurn();
-  if(!player&&queue.length&&!mouseMode&&G.state==='attract')promote();
   statusLine()}
 setInterval(tick,250);
-const VER='v4';
-function statusLine(){if(!peer||!peer.open)return;const n=queue.length;status('Pronto · sala '+sala+' · '+VER+(player?' · jogando: '+player.name:'')+(n?' · fila: '+n:'')+(document.hidden?' · janela escondida':''))}
+function statusLine(){const net=clients.map(c=>c.bn+(c.connected?' ok':' desconectado')).join(', ');status((clients.some(c=>c.connected)?'Pronto':'Conectando…')+' · código '+code+' · '+VER+' · servidores: '+net+(player?' · jogando: '+player.name:'')+(document.hidden?' · janela escondida':''))}
 
 // ---------- laço principal ----------
 let last=0,prevA=null;
@@ -348,8 +358,7 @@ function frame(ts){const t=ts/1000,dt=Math.min(.05,t-(last||t)),raw=t-(last||t);
     const w=unproj(aimX,aimY);let z=-1;if(w[2]<-.01){const kk=EYE/-w[2];z=Math.hypot(w[0]*kk,w[1]*kk)/MAX}
     const rr=(G.target?G.target.r*.7:1)/MAX,lo=clamp(z-rr,0,1),hi=clamp(z+rr,0,1);$('pZone').hidden=z<0||lo>=1;$('pZone').style.bottom=lo*100+'%';$('pZone').style.height=(hi-lo)*100+'%';
     $('pFill').style.height=(flick()?(G.lastP||0):(G.state==='play'?power():0))*100+'%';if(reel)reel.playbackRate.value=.8+power()*.7}
-  if(G.state==='over'){const left=Math.max(0,Math.ceil(G.next-nowS()));$('oNext').textContent=queue.length?'Próximo jogador em '+left+' s':'Toque em Jogar de novo no celular ('+left+' s)'}
-  if(G.state==='ready'&&player){$('queueTxt').textContent='Vez de '+player.name+': aponte o celular para o telão e toque em Começar'}
+  if(G.state==='over'){const left=Math.max(0,Math.ceil(G.next-nowS()));$('oNext').textContent='Toque em Jogar de novo no celular ('+left+' s)'}
   if(toastT&&nowS()>toastT){$('toast').hidden=true;toastT=0}
   requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
