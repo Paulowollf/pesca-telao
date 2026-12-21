@@ -260,7 +260,7 @@ const vecAng=v=>({yaw:Math.atan2(-v[0],v[1])/D,pitch:Math.asin(clamp(v[2],-1,1))
 let peer=null;
 function startPeer(){if(!window.Peer){status('Sem internet: não deu para carregar a conexão dos celulares.');return}
   peer=new Peer(PEER_ID,{debug:0});
-  peer.on('open',()=>status('Pronto · sala '+sala));
+  peer.on('open',()=>statusLine());
   peer.on('connection',c=>{c.on('data',m=>onData(c,m));c.on('close',()=>drop(c));c.on('error',()=>drop(c))});
   peer.on('disconnected',()=>{status('Reconectando…');setTimeout(()=>{try{peer.reconnect()}catch(e){}},2000)});
   peer.on('error',e=>{status(e.type==='unavailable-id'?'Este telão já está aberto em outra aba ou computador. Feche a outra para os celulares conectarem aqui.':'Conexão: '+e.type+' · tentando de novo');
@@ -319,6 +319,22 @@ function drawFish(t){for(const f of FISHES){const c=Math.cos(f.h),s=Math.sin(f.h
     for(const[u,w0]of FISH_SHAPE){const w=w0+(u<-.1?wag*(-u-.1)*1.6:0);const p=proj([f.x+(u*c-w*s)*L,f.y+(u*s+w*c)*L,-EYE-.12]);if(!p){pts.length=0;break}pts.push(p)}
     if(pts.length<3)continue;const far=Math.hypot(f.x,f.y);cx.fillStyle='rgba(2,30,44,'+(.22-far*.003).toFixed(3)+')';poly(pts);cx.fill()}}
 
+// ---------- regras do jogo em relógio próprio ----------
+// Ficam fora da animação: o navegador pausa a animação quando a janela do telão fica escondida,
+// e a fila não pode parar por causa disso.
+function tick(){const t=nowS();
+  if(G.lure&&!G.lure.land&&t-G.lure.t0>=G.lure.dur)land(t);
+  if(G.state==='result'&&t>G.next)nextCast();
+  // jogador parado: libera o telão para o próximo
+  if(G.state==='ready'&&t>G.readyT)endTurn();
+  if(G.state==='play'&&!armed&&t>G.idleT)finish();
+  if(G.state==='over'&&t>G.next)endTurn();
+  if(!player&&queue.length&&!mouseMode&&G.state==='attract')promote();
+  statusLine()}
+setInterval(tick,250);
+const VER='v4';
+function statusLine(){if(!peer||!peer.open)return;const n=queue.length;status('Pronto · sala '+sala+' · '+VER+(player?' · jogando: '+player.name:'')+(n?' · fila: '+n:'')+(document.hidden?' · janela escondida':''))}
+
 // ---------- laço principal ----------
 let last=0,prevA=null;
 function frame(ts){const t=ts/1000,dt=Math.min(.05,t-(last||t)),raw=t-(last||t);last=t;
@@ -332,11 +348,7 @@ function frame(ts){const t=ts/1000,dt=Math.min(.05,t-(last||t)),raw=t-(last||t);
     const w=unproj(aimX,aimY);let z=-1;if(w[2]<-.01){const kk=EYE/-w[2];z=Math.hypot(w[0]*kk,w[1]*kk)/MAX}
     const rr=(G.target?G.target.r*.7:1)/MAX,lo=clamp(z-rr,0,1),hi=clamp(z+rr,0,1);$('pZone').hidden=z<0||lo>=1;$('pZone').style.bottom=lo*100+'%';$('pZone').style.height=(hi-lo)*100+'%';
     $('pFill').style.height=(flick()?(G.lastP||0):(G.state==='play'?power():0))*100+'%';if(reel)reel.playbackRate.value=.8+power()*.7}
-  if(G.state==='result'&&t>G.next)nextCast();
-  // jogador parado: libera o telão para o próximo
-  if(G.state==='ready'&&nowS()>G.readyT)endTurn();
-  if(G.state==='play'&&!armed&&nowS()>G.idleT)finish();
-  if(G.state==='over'){const left=Math.max(0,Math.ceil(G.next-nowS()));$('oNext').textContent=queue.length?'Próximo jogador em '+left+' s':'Toque em Jogar de novo no celular ('+left+' s)';if(nowS()>G.next)endTurn()}
+  if(G.state==='over'){const left=Math.max(0,Math.ceil(G.next-nowS()));$('oNext').textContent=queue.length?'Próximo jogador em '+left+' s':'Toque em Jogar de novo no celular ('+left+' s)'}
   if(G.state==='ready'&&player){$('queueTxt').textContent='Vez de '+player.name+': aponte o celular para o telão e toque em Começar'}
   if(toastT&&nowS()>toastT){$('toast').hidden=true;toastT=0}
   requestAnimationFrame(frame)}
