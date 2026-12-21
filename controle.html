@@ -78,6 +78,7 @@ button:focus-visible,.btn:focus-visible,input:focus-visible{outline:3px solid #f
   <p>Sua posição na fila</p>
   <div class="pos" id="pos">1</div>
   <p class="muted">Fique de olho no telão. Quando chegar a sua vez, este celular vibra.</p>
+  <p class="muted" id="diag" style="font-size:13px;opacity:.6">Diagnóstico: conectando…</p>
 </main>
 
 <main id="sReady" hidden>
@@ -171,6 +172,9 @@ const myName=()=>($('name').value.trim()||'Jogador').slice(0,14);
 let myId='';try{myId=localStorage.getItem('pesca-id')||''}catch(e){}
 if(!myId){myId=Math.random().toString(36).slice(2,12);try{localStorage.setItem('pesca-id',myId)}catch(e){}}
 // sinal de vida: o telão responde cada 'ping'; sem resposta por 8 s, refaz a conexão e o telão devolve a situação certa
+let tel=null;
+setInterval(()=>{const s=conn&&conn.open?(Date.now()-heard<5000?'conectado':'sem resposta há '+Math.round((Date.now()-heard)/1000)+' s'):'conectando';
+  $('diag').textContent='Diagnóstico: '+s+(tel?' · telão '+(tel.ver||'antigo')+' · na vez: '+(tel.vez||'ninguém')+' · '+(tel.eu?'você':'fila '+(tel.pos||'—'))+' · '+tel.est:'')+' · id '+myId.slice(0,4)},1000);
 setInterval(()=>{if(!joined)return;send({t:'ping'});if(conn&&conn.open&&Date.now()-heard>8000){const c=conn;conn=null;try{c.close()}catch(e){}heard=Date.now();connect()}},2000);
 
 // ---------- sensores ----------
@@ -242,6 +246,7 @@ $('copy').addEventListener('click',async()=>{const c=$('eCode').textContent;try{
 
 // ---------- mensagens do telão ----------
 function onMsg(m){if(!m||typeof m!=='object')return;
+  if(m.t==='pong'){tel=m;if(m.pos&&!$('sWait').hidden)$('pos').textContent=m.pos;return}
   if(m.t==='wait'){show('sWait');$('pos').textContent=m.pos}
   else if(m.t==='ready'){show('sReady');readyBtns();buzz([80,60,80])}
   else if(m.t==='play'){show('sPlay');$('pad').hidden=gyro;$('cCast').textContent=m.cast+'/'+m.max;cb.disabled=false;$('res').hidden=true;$('tip').hidden=false;

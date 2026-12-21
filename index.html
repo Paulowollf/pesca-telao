@@ -238,7 +238,7 @@ function rejoin(conn,id){if(!id)return null;const p=(player&&player.id===id)?pla
   if(p===player){if(G.state==='ready')send(p,{t:'ready'});else if(G.state==='play'||G.state==='fly'||G.state==='result')send(p,{t:'play',cast:Math.min(G.casts+1,CASTS),max:CASTS});else if(G.state==='over'){endTurn();return null}}
   return p}
 function onData(conn,m){if(!m||typeof m!=='object')return;alive(conn);
-  if(m.t==='ping'){send({conn},{t:'pong'});return}
+  if(m.t==='ping'){const pos=queue.findIndex(p=>p.conn===conn)+1;send({conn},{t:'pong',ver:VER,pos,vez:player?player.name:'',eu:!!player&&player.conn===conn,est:G.state});return}
   if(m.t==='hello'){const id=typeof m.id==='string'?m.id.slice(0,24):'';const name=cleanName(m.name);
     if(mouseMode&&G.state!=='over'){mouseMode=false;endTurn()}  // celular tem prioridade sobre o teste com mouse
     let p=queue.find(p=>p.conn===conn)||(player&&player.conn===conn?player:null)||rejoin(conn,id);
